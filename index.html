@@ -3,8 +3,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>模拟炒股监控 · 2203</title>
 <style>
-:root{--bg:#f4f6f8;--card:#fff;--tx:#16191d;--mut:#68707a;--bd:#e4e7eb;--neg:#d92d20;--pos:#079455;--acc:#2563eb;--chip:#eef2f6}
-@media (prefers-color-scheme: dark){:root{--bg:#0f1216;--card:#171b21;--tx:#e9ebee;--mut:#98a1ab;--bd:#262c34;--chip:#1f242c}}
+:root{--bg:#f4f6f8;--card:#fff;--tx:#16191d;--mut:#68707a;--bd:#e4e7eb;--neg:#d92d20;--pos:#079455;--acc:#2563eb;--chip:#eef2f6;--warn:#b54708}
+@media (prefers-color-scheme: dark){:root{--bg:#0f1216;--card:#171b21;--tx:#e9ebee;--mut:#98a1ab;--bd:#262c34;--chip:#1f242c;--warn:#f79009}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-system,'PingFang SC','Microsoft YaHei',sans-serif;font-size:15px}
 .wrap{max-width:880px;margin:0 auto;padding:18px 14px 28px}
 header{display:flex;justify-content:space-between;align-items:flex-end;gap:10px;flex-wrap:wrap;margin-bottom:12px}
@@ -30,6 +30,8 @@ td:first-child,th:first-child{text-align:left}tr:last-child td{border-bottom:non
 .b-up{background:rgba(217,45,32,.12);color:var(--neg)}.b-dn{background:rgba(7,148,85,.13);color:var(--pos)}.b-flat{background:var(--chip);color:var(--mut)}
 .rsbar{position:relative;height:5px;background:var(--chip);border-radius:3px;margin-top:4px;width:86px;margin-left:auto}
 .rsbar i{position:absolute;top:0;bottom:0;border-radius:3px}
+.stopbar{position:relative;height:5px;background:var(--chip);border-radius:3px;margin-top:4px;width:86px;margin-left:auto}
+.stopbar i{position:absolute;left:0;top:0;bottom:0;border-radius:3px}
 ul.plan{margin:0;padding-left:18px;line-height:1.75;font-size:14px}
 .mut{color:var(--mut);font-size:12.5px}
 .trade{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--bd);font-size:13.5px;flex-wrap:wrap}
@@ -45,10 +47,11 @@ svg text{fill:var(--mut);font-size:10px}
 <div class="card"><h2>净值曲线 <span class="pill" id="navnote"></span></h2><div id="navchart"></div></div>
 <div class="card"><h2>今日作战计划</h2><ul class="plan" id="plan"></ul></div>
 <div class="card"><h2>当前持仓</h2><div class="tbl"><table id="pos"></table></div></div>
+<div class="card"><h2>今日交易 <span class="pill" id="todaydate"></span></h2><div id="today"></div></div>
 <div class="card"><h2>候选池 · Leader</h2><div class="tbl"><table id="leader"></table></div></div>
 <div class="card"><h2>候选池 · Watch</h2><div class="tbl"><table id="watch"></table></div></div>
 <div class="card"><h2>最近交易</h2><div id="trades"></div></div>
-<div class="foot">模拟盘教学项目（量化投资课程）· 行情由云端后端每 60 秒采集，本页每分钟自动重拉<br>页面数据于检查点推送，盘中最多延迟约 30 分钟 · 账户块以最近检查点/成交回报为准</div>
+<div class="foot">模拟盘教学项目（量化投资课程）· 本页文件于检查点推送，盘中约每 30 分钟随检查点刷新<br>顶部「数据时间」为云端后端最新行情采集时刻 · 账户与持仓以最近检查点/成交回报为准</div>
 </div>
 <script>
 const fmt=(n,d=2)=>n==null?'—':Number(n).toLocaleString('zh-CN',{minimumFractionDigits:d,maximumFractionDigits:d});
@@ -76,7 +79,7 @@ function poolRow(p,ps){
 function render(d){
   const st=d.state,ac=d.meta.account,ps=d.poolStatic||{};
   document.getElementById('sub').textContent=`模拟练习区 · 2203（量化投资课程小组主账户）｜周期 ${ac.period}`;
-  document.getElementById('fresh').innerHTML=`行情 <b>${st.updated_at}</b> · 页面自动刷新中`;
+  document.getElementById('fresh').innerHTML=`数据时间 <b>${st.updated_at}</b>`;
   document.getElementById('kpis').innerHTML=[
     ['总资产',fmt(ac.totalAssets)],['现金',fmt(ac.cash)],['仓位',ac.positionPct+'%'],
     ['累计收益',`<span class="${cls(ac.cumulativeReturnPct)}">${pct(ac.cumulativeReturnPct)}</span>`],
@@ -88,8 +91,15 @@ function render(d){
   document.getElementById('navchart').innerHTML=navSVG(d.nav);
   const ln=d.nav[d.nav.length-1];document.getElementById('navnote').textContent=ln?`截至 ${ln.date} · 累计 ${pct(ln.cumPct)}`:'';
   document.getElementById('plan').innerHTML=d.meta.plan.map(p=>`<li>${p}</li>`).join('');
-  const pos=st.positions||[];
-  document.getElementById('pos').innerHTML=pos.length?'<tr><th>代码</th><th>名称</th><th>数量</th><th>成本</th><th>现价</th><th>止损位</th></tr>'+pos.map(p=>`<tr><td>${p.code}</td><td>${p.name||''}</td><td>${p.shares??'—'}</td><td>${fmt(p.cost)}</td><td>${fmt(p.last_price)}</td><td>${fmt(p.stop)}</td></tr>`).join(''):'<tr><td class="mut" style="text-align:left">当前空仓 · 全现金（今日 14:30 按作战计划建仓）</td></tr>';
+  const pos=d.positions||[];
+  document.getElementById('pos').innerHTML=pos.length?'<tr><th>代码</th><th>名称</th><th>数量</th><th>成本</th><th>现价</th><th>浮动盈亏</th><th>止损位</th><th>距止损</th></tr>'+pos.map(p=>{
+    const sp=p.stop_space_pct;
+    const col=sp==null?'var(--mut)':sp<3?'var(--neg)':sp<6?'var(--warn)':'var(--pos)';
+    const bar=sp==null?'':`<div class="stopbar"><i style="width:${Math.max(4,Math.min(100,sp/12*100)).toFixed(0)}%;background:${col}"></i></div>`;
+    return `<tr><td>${p.code}</td><td>${p.name||''}</td><td>${p.shares}</td><td>${fmt(p.cost,3)}</td><td>${fmt(p.last_price,3)}</td><td><span class="${cls(p.pnl)}">${p.pnl==null?'—':fmt(p.pnl)+'（'+pct(p.pnl_pct)+'）'}</span></td><td>${fmt(p.stop,3)}</td><td><span style="color:${col};font-weight:600">${sp==null?'—':sp.toFixed(2)+'%'}</span>${bar}</td></tr>`;}).join(''):'<tr><td class="mut" style="text-align:left">当前空仓 · 全现金</td></tr>';
+  const tt=d.todayTrades||[];
+  document.getElementById('todaydate').textContent=tt.length?tt[0].date:'';
+  document.getElementById('today').innerHTML=tt.length?tt.map(t=>`<div class="trade"><span><span class="side ${t.side==='买入'?'buy':'sell'}">${t.side}</span> ${t.code} ${t.name} · ${t.shares} @ ${fmt(t.price,3)}</span><span class="mut">${t.time} · ${fmt(t.amount)} 元${t.contract?` · 合同号 ${t.contract}`:''}</span></div>`).join(''):'<div class="mut">暂无</div>';
   const head='<tr><th>代码</th><th>名称</th><th>现价</th><th>涨跌</th><th>RS（对上证）</th><th>振幅5日</th><th>定位</th></tr>';
   document.getElementById('leader').innerHTML=head+st.pool.filter(p=>p.role==='leader').map(p=>poolRow(p,ps[p.code])).join('');
   document.getElementById('watch').innerHTML=head+st.pool.filter(p=>p.role!=='leader').map(p=>poolRow(p,ps[p.code])).join('');
