@@ -51,7 +51,7 @@ svg text{fill:var(--mut);font-size:10px}
 <div class="card"><h2>候选池 · Leader</h2><div class="tbl"><table id="leader"></table></div></div>
 <div class="card"><h2>候选池 · Watch</h2><div class="tbl"><table id="watch"></table></div></div>
 <div class="card"><h2>最近交易</h2><div id="trades"></div></div>
-<div class="foot">模拟盘教学项目（量化投资课程）· 本页文件于检查点推送，盘中约每 30 分钟随检查点刷新<br>顶部「数据时间」为云端后端最新行情采集时刻 · 账户与持仓以最近检查点/成交回报为准</div>
+<div class="foot">模拟盘教学项目（量化投资课程）· 数据约每 5 分钟自动推送，页面每 60 秒自动刷新<br>顶部「数据时间」为云端后端最新行情采集时刻 · 总资产/仓位为现金 + 持仓实时价的盘中估算，收盘后以账户结算值为准</div>
 </div>
 <script>
 const fmt=(n,d=2)=>n==null?'—':Number(n).toLocaleString('zh-CN',{minimumFractionDigits:d,maximumFractionDigits:d});
@@ -77,15 +77,28 @@ function poolRow(p,ps){
   return `<tr><td>${p.code}</td><td>${p.name}</td><td>${fmt(p.price,3)}</td><td>${badge(p.change_pct)}</td><td>${pct(p.rs)}${bar}</td><td>${ps&&ps.amp5!=null?ps.amp5.toFixed(2)+'%':'—'}</td><td style="white-space:normal;min-width:120px">${ps?ps.reason:''}</td></tr>`;
 }
 function render(d){
-  const st=d.state,ac=d.meta.account,ps=d.poolStatic||{};
+  const st=d.state,ac=d.meta.account,ps=d.poolStatic||{},lv=d.liveAccount;
   document.getElementById('sub').textContent=`模拟练习区 · 2203（量化投资课程小组主账户）｜周期 ${ac.period}`;
-  document.getElementById('fresh').innerHTML=`数据时间 <b>${st.updated_at}</b>`;
-  document.getElementById('kpis').innerHTML=[
+  const upd=new Date(st.updated_at.replace(' ','T')+'+08:00');
+  const ageMin=Math.round((Date.now()-upd.getTime())/60000);
+  const freshEl=document.getElementById('fresh');
+  freshEl.innerHTML=`数据时间 <b>${st.updated_at}</b>`;
+  const nowC=new Date(Date.now()+8*3600000),mins=nowC.getUTCHours()*60+nowC.getUTCMinutes(),inSess=nowC.getUTCDay()>=1&&nowC.getUTCDay()<=5&&mins>=555&&mins<=905;
+  if(inSess&&ageMin>10){freshEl.style.background='rgba(217,45,32,.13)';freshEl.innerHTML+=` · <b style="color:var(--neg)">已延迟 ${ageMin} 分钟</b>`;}
+  const kpis=lv?[
+    ['总资产（盘中估算）',fmt(lv.totalAssetsEst)],['证券市值（实时）',fmt(lv.marketValue)],['现金',fmt(lv.cash)],
+    ['仓位（估算）',lv.positionPctEst+'%'],
+    ['持仓浮动盈亏',`<span class="${cls(lv.floatPnl)}">${fmt(lv.floatPnl)}</span>`],
+    ['累计收益（估算）',`<span class="${cls(lv.cumReturnEstPct)}">${pct(lv.cumReturnEstPct)}</span>`],
+    ['已实现盈亏',`<span class="${cls(ac.realizedPnl)}">${fmt(ac.realizedPnl)}</span>`],
+    ['交易 / 胜率',`${ac.totalTrades} 笔 · ${ac.sellWinRatePct}%`]
+  ]:[
     ['总资产',fmt(ac.totalAssets)],['现金',fmt(ac.cash)],['仓位',ac.positionPct+'%'],
     ['累计收益',`<span class="${cls(ac.cumulativeReturnPct)}">${pct(ac.cumulativeReturnPct)}</span>`],
     ['已实现盈亏',`<span class="${cls(ac.realizedPnl)}">${fmt(ac.realizedPnl)}</span>`],
     ['交易 / 胜率',`${ac.totalTrades} 笔 · ${ac.sellWinRatePct}%`]
-  ].map(([k,v])=>`<div class="kpi"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
+  ];
+  document.getElementById('kpis').innerHTML=kpis.map(([k,v])=>`<div class="kpi"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
   document.getElementById('idx').innerHTML=Object.keys(IDX).map(c=>{const q=st.indices[c];
     return q?`<div class="idx"><div class="n">${IDX[c]}</div><div class="p">${fmt(q.price)}</div><div class="c ${cls(q.change_pct)}">${pct(q.change_pct)}</div></div>`:`<div class="idx"><div class="n">${IDX[c]}</div><div class="p">—</div></div>`}).join('');
   document.getElementById('navchart').innerHTML=navSVG(d.nav);
